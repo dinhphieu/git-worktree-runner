@@ -183,9 +183,13 @@ cmd_create() {
   local repo_root
   repo_root=$(discover_repo_root) || exit 1
 
-  local base_dir prefix
+  local base_dir prefix repo_name
   base_dir=$(resolve_base_dir "$repo_root")
   prefix=$(cfg_default gtr.worktrees.prefix GTR_WORKTREES_PREFIX "")
+  repo_name=$(basename "$repo_root")
+
+  # Interpolate ${repo} in prefix (Docker Compose / Terraform style)
+  prefix="${prefix//\$\{repo\}/$repo_name}"
 
   # Get branch name if not provided
   if [ -z "$branch_name" ]; then
@@ -265,6 +269,10 @@ cmd_create() {
     REPO_ROOT="$repo_root" \
     WORKTREE_PATH="$worktree_path" \
     BRANCH="$branch_name"
+
+  # Apply JetBrains IDE fixes (WSL + Multi-Project Workspace)
+  fix_worktree_paths_for_jetbrains "$worktree_path" "$repo_root"
+  create_jetbrains_iml "$worktree_path"
 
   echo ""
   log_info "Worktree created: $worktree_path"

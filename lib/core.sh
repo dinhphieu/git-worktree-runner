@@ -375,7 +375,8 @@ create_worktree() {
         log_step "Branch '$branch_name' exists on remote"
 
         # Create tracking branch first for explicit upstream configuration
-        if git branch --track "$branch_name" "origin/$branch_name" 2>/dev/null; then
+        # Redirect both stdout and stderr to avoid polluting function return value
+        if git branch --track "$branch_name" "origin/$branch_name" >/dev/null 2>&1; then
           log_info "Created local branch tracking origin/$branch_name"
         fi
 
@@ -435,4 +436,148 @@ remove_worktree() {
 # List all worktrees
 list_worktrees() {
   git worktree list
+}
+
+# =============================================================================
+# JetBrains IDE Integration (WSL + Multi-Project Workspace)
+# =============================================================================
+# Fixes two issues that break JetBrains IDE integration when using WSL:
+# 1. Absolute POSIX paths in .git file (IntelliJ can't parse /home/... paths)
+# 2. Missing .iml file for Multi-Project Workspace plugin
+#
+# References:
+# - https://youtrack.jetbrains.com/issue/IJPL-72834
+# - https://github.com/Kristian-Tan/git-worktree-relative
+# =============================================================================
+
+# Fix .git file and gitdir to use relative paths for WSL + JetBrains compatibility
+# Usage: fix_worktree_paths_for_jetbrains worktree_path repo_root
+# This fixes the {worktree}/.git file to use relative paths for IntelliJ.
+# NOTE: The {repo}/.git/worktrees/{name}/gitdir file is NOT modified because
+# git < 2.48 requires absolute paths there. Git 2.48+ adds --relative-paths support.
+# Reference: https://stackoverflow.com/questions/66635437/git-worktree-with-relative-path
+fix_worktree_paths_for_jetbrains() {
+  local worktree_path="$1"
+  local repo_root="$2"
+  local worktree_name
+  local git_file="$worktree_path/.git"
+
+  # Only run if enabled via config (default: auto-detect WSL)
+  local fix_mode
+  fix_mode=$(cfg_default "gtr.jetbrains.fixWslPaths" "" "auto")
+
+  case "$fix_mode" in
+    false|no|0|off)
+      return 0
+      ;;
+    true|yes|1|on)
+      # Always fix
+      ;;
+    auto|*)
+      # Only fix if running in WSL
+      if ! is_wsl; then
+        return 0
+      fi
+      ;;
+  esac
+
+  if [ ! -f "$git_file" ]; then
+    log_warn "Cannot fix paths: .git file not found at $git_file"
+    return 1
+  fi
+
+  # Read current .git file content
+  local current_gitdir
+  current_gitdir=$(cat "$git_file" | sed 's/^gitdir: //')
+
+  # Skip if already relative
+  if [ "${current_gitdir#/}" = "$current_gitdir" ]; then
+    log_info "Worktree .git file already uses relative path"
+    return 0
+  fi
+
+  # Extract worktree name from the absolute path
+  worktree_name=$(basename "$current_gitdir")
+
+  # Get repo name for relative path calculation
+  local repo_name
+  repo_name=$(basename "$repo_root")
+
+  # Calculate relative path: ../<repo>/.git/worktrees/<name>
+  local relative_gitdir="../${repo_name}/.git/worktrees/${worktree_name}"
+
+  # Fix 1: Update {worktree}/.git file
+  echo "gitdir: $relative_gitdir" > "$git_file"
+  log_info "Fixed .git file → $relative_gitdir"
+
+  # NOTE: We intentionally do NOT fix {repo}/.git/worktrees/{name}/gitdir
+  # The gitdir file must stay as absolute path for git worktree commands to work
+  # Only the .git file in the worktree needs to be relative for IntelliJ
+
+  return 0
+}
+
+# Create .iml file for JetBrains Multi-Project Workspace plugin
+# Usage: create_jetbrains_iml worktree_path
+# Reference: https://plugins.jetbrains.com/plugin/23813-multi-project-workspace
+create_jetbrains_iml() {
+  local worktree_path="$1"
+
+  # Check if enabled via config (default: auto-detect WSL)
+  local create_iml
+  create_iml=$(cfg_default "gtr.jetbrains.createIml" "" "auto")
+
+  case "$create_iml" in
+    false|no|0|off)
+      return 0
+      ;;
+    true|yes|1|on)
+      # Always create
+      ;;
+    auto|*)
+      # Only create if running in WSL
+      if ! is_wsl; then
+        return 0
+      fi
+      ;;
+  esac
+
+  local worktree_name
+  worktree_name=$(basename "$worktree_path")
+
+  local idea_dir="$worktree_path/.idea"
+  local iml_file="$idea_dir/${worktree_name}.iml"
+  local modules_file="$idea_dir/modules.xml"
+
+  # Create .idea directory if needed
+  mkdir -p "$idea_dir"
+
+  # Create .iml file
+  cat > "$iml_file" << 'IMLEOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<module type="WEB_MODULE" version="4">
+  <component name="NewModuleRootManager" inherit-compiler-output="true">
+    <exclude-output />
+    <content url="file://$MODULE_DIR$" />
+    <orderEntry type="inheritedJdk" />
+    <orderEntry type="sourceFolder" forTests="false" />
+  </component>
+</module>
+IMLEOF
+  log_info "Created .iml file for Multi-Project Workspace plugin"
+
+  # Create modules.xml
+  cat > "$modules_file" << MODULESEOF
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="ProjectModuleManager">
+    <modules>
+      <module fileurl="file://\$PROJECT_DIR\$/.idea/${worktree_name}.iml" filepath="\$PROJECT_DIR\$/.idea/${worktree_name}.iml" />
+    </modules>
+  </component>
+</project>
+MODULESEOF
+  log_info "Created modules.xml"
+
+  return 0
 }

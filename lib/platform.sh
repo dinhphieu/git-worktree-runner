@@ -1,6 +1,19 @@
 #!/usr/bin/env bash
 # Platform-specific utilities
 
+# Detect if running in WSL (Windows Subsystem for Linux)
+# Returns: 0 if WSL, 1 otherwise
+is_wsl() {
+  # Check for WSL-specific indicators
+  if [ -f /proc/version ] && grep -qi "microsoft\|wsl" /proc/version 2>/dev/null; then
+    return 0
+  fi
+  if [ -n "$WSL_DISTRO_NAME" ] || [ -n "$WSLENV" ]; then
+    return 0
+  fi
+  return 1
+}
+
 # Detect operating system
 # Returns: darwin, linux, or windows
 detect_os() {

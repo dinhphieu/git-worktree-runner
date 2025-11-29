@@ -70,6 +70,7 @@ While `git worktree` is powerful, it's verbose and manual. `git gtr` adds qualit
 - 🪝 **Hooks system** - Run custom commands after create/remove
 - 🌍 **Cross-platform** - Works on macOS, Linux, and Windows (Git Bash)
 - 🎯 **Shell completions** - Tab completion for Bash, Zsh, and Fish
+- 🧠 **JetBrains IDE support** - Auto-fixes WSL paths for IntelliJ + Multi-Project Workspace plugin
 
 ## Quick Start
 
@@ -293,7 +294,13 @@ gtr.worktrees.dir = .worktrees
 gtr.worktrees.dir = ~/worktrees/my-project
 
 # Folder prefix (default: "")
+# Supports ${repo} interpolation for dynamic repo name
 gtr.worktrees.prefix = dev-
+
+# Examples with ${repo} interpolation:
+gtr.worktrees.prefix = ${repo}-           # sfp-pro-feat-sync (recommended for siblings)
+gtr.worktrees.prefix = wt-${repo}-        # wt-sfp-pro-feat-sync
+gtr.worktrees.prefix = ${repo}-dev-       # sfp-pro-dev-feat-sync
 
 # Default branch (default: auto-detect)
 gtr.defaultBranch = main
@@ -450,6 +457,35 @@ git gtr config add gtr.hook.postCreate "bundle install"
 # Rust
 git gtr config add gtr.hook.postCreate "cargo build"
 ```
+
+### JetBrains IDE Settings (WSL)
+
+When running in WSL with JetBrains IDEs (IntelliJ IDEA, WebStorm, etc.), `gtr` automatically:
+
+1. **Fixes `.git` file paths** - Converts absolute POSIX paths to relative paths so IntelliJ can parse them
+2. **Creates `.iml` file** - Enables the [Multi-Project Workspace](https://plugins.jetbrains.com/plugin/23813-multi-project-workspace) plugin
+
+```bash
+# Control behavior (default: auto - only applies in WSL)
+gtr.jetbrains.fixWslPaths = auto    # auto | true | false
+gtr.jetbrains.createIml = auto      # auto | true | false
+
+# Force enable on non-WSL systems
+git gtr config set gtr.jetbrains.fixWslPaths true
+git gtr config set gtr.jetbrains.createIml true
+
+# Disable entirely
+git gtr config set gtr.jetbrains.fixWslPaths false
+git gtr config set gtr.jetbrains.createIml false
+```
+
+**Why is this needed?**
+
+Git worktrees created in WSL use absolute POSIX paths (`/home/user/...`) in the `.git` file. JetBrains IDEs running on Windows cannot parse these paths, causing "VCS has no root" errors.
+
+**References:**
+- [JetBrains Issue IJPL-72834](https://youtrack.jetbrains.com/issue/IJPL-72834)
+- [git-worktree-relative](https://github.com/Kristian-Tan/git-worktree-relative)
 
 ## Configuration Examples
 
